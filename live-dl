@@ -1489,6 +1489,19 @@ function func_prepare_dir() {
   [ -d "$_dir" ] || mkdir -p "$_dir"
 }
 
+function func_limit_filename() {
+  # Reserve space for collision suffixes and downloader temporary extensions.
+  local name="$1" short_name="$2" output_dir="$3" name_max
+  local LC_ALL=C
+  name_max=$(getconf NAME_MAX "$output_dir" 2>/dev/null) || name_max=255
+  [[ "$name_max" =~ ^[0-9]+$ ]] || name_max=255
+  if (( ${#name} + 80 > name_max )); then
+    printf '%s\n' "$short_name"
+  else
+    printf '%s\n' "$name"
+  fi
+}
+
 function func_create_file_name() {
   # Output $file_base_name.X if $file_base_name$EXTENSION exists.
   # prevents the 6hr overwrite issue.
@@ -1504,12 +1517,17 @@ function func_create_file_name() {
      [ -f "$output_dir/${file_base_name}.finished" ]
   then
     local -i NUM_POSTFIX=1
-    while [ -f "$output_dir/${file_base_name}.${NUM_POSTFIX}${EXTENSION}" ]; do
+    while [ -f "$output_dir/${file_base_name}.${NUM_POSTFIX}.mp4" ] || \
+          [ -f "$output_dir/${file_base_name}.${NUM_POSTFIX}.m4a" ] || \
+          [ -f "$output_dir/${file_base_name}.${NUM_POSTFIX}.log" ] || \
+          [ -f "$output_dir/${file_base_name}.${NUM_POSTFIX}.jpg" ] || \
+          [ -f "$output_dir/${file_base_name}.${NUM_POSTFIX}-chat.txt" ] || \
+          [ -f "$output_dir/${file_base_name}.${NUM_POSTFIX}.finished" ]; do
       let NUM_POSTFIX+=1
     done
     echo "${file_base_name}.${NUM_POSTFIX}"
   else
-    echo $file_base_name
+    printf '%s\n' "$file_base_name"
   fi
 }
 
@@ -1538,6 +1556,14 @@ function func_finalize_vars() {
 #  if [[ $DL_PLATFORM == "Twitch" ]]; then
 #    OUTPUT_BASE="$BASE_DIR/$FILENAME_BASE/twitch"
 #  fi
+
+  # Choose a safe basename before writing metadata or downloader files.
+  func_prepare_dir "$OUTPUT_BASE" || return 1
+  local original_filename="$FILENAME"
+  FILENAME=$(func_limit_filename "$FILENAME" "$UPLOAD_DATE ($VIDEO_ID)" "$OUTPUT_BASE")
+  if [ "$FILENAME" != "$original_filename" ]; then
+    __info "Filename too long; using date and video ID instead."
+  fi
 
   # Full output dir
   FILENAME=$(func_create_file_name "$FILENAME" "$OUTPUT_BASE")
